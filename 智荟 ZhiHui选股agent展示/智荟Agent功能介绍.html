@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智荟 Agent V2.0 — 功能与原理介绍</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #121926; font-family: 'Segoe UI', system-ui, sans-serif; color: #dce1eb; padding: 20px; }
+.container { max-width: 800px; margin: 0 auto; }
+h1 { text-align: center; font-size: 1.8em; color: #fff; margin: 10px 0 5px; }
+.subtitle { text-align: center; color: #a0aabe; font-size: 0.95em; margin-bottom: 25px; }
+.section { background: #1c2636; border-radius: 12px; padding: 18px 22px; margin-bottom: 16px; border-left: 4px solid #00bc96; }
+.section h2 { font-size: 1.1em; color: #00bc96; margin-bottom: 10px; }
+.section.gold { border-left-color: #ffb632; }
+.section.gold h2 { color: #ffb632; }
+.section.blue { border-left-color: #5096ff; }
+.section.blue h2 { color: #5096ff; }
+.section.red { border-left-color: #ff5050; }
+.section.red h2 { color: #ff5050; }
+ul { list-style: none; }
+li { padding: 3px 0; font-size: 0.9em; line-height: 1.6; }
+li::before { content: "• "; color: #00bc96; }
+.gold li::before { color: #ffb632; }
+.blue li::before { color: #5096ff; }
+.red li::before { color: #ff5050; }
+.highlight { color: #ffb632; }
+.flow { text-align: center; margin: 15px 0; padding: 12px; background: #1c2636; border-radius: 10px; font-size: 0.85em; line-height: 2; }
+.arrow { color: #00bc96; }
+.tag { display: inline-block; background: #00bc96; color: #121926; border-radius: 4px; padding: 1px 8px; font-size: 0.75em; font-weight: bold; margin-right: 4px; }
+footer { text-align: center; color: #6a7290; font-size: 0.8em; margin-top: 30px; padding-top: 15px; border-top: 1px solid #2a3348; }
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>🧚 智荟 (ZhiHui) 股票分析 Agent V2.0</h1>
+<p class="subtitle">多因子选股 + AHP/TOPSIS评分 + 多Agent辩论 + LSTM/GM双引擎预测</p>
+
+<div class="flow">
+<span class="tag">BaoStock</span> 数据获取
+<span class="arrow">→</span>
+<span class="tag">多因子筛选</span>
+<span class="arrow">→</span>
+<span class="tag">AHP+TOPSIS评分</span>
+<span class="arrow">→</span><br>
+<span class="tag">多Agent辩论</span><span style="color:#888; font-size:0.85em;">（红方 vs 蓝方 → 裁判）</span>
+<span class="arrow">→</span>
+<span class="tag">LSTM+GM预测</span>
+<span class="arrow">→</span>
+<span class="tag">JSON+看板</span>
+</div>
+
+<div class="section">
+<h2>1️⃣ 数据获取 — BaoStock</h2>
+<ul>
+<li>国内免费量化数据源，无需代理，直连稳定</li>
+<li>全市场A股：沪市6字头 / 深市00字头 / 创业板30字头</li>
+<li>日K线数据：开高低收、成交量、换手率、PE、PB</li>
+<li>财务数据：ROE、净利润增长率、营收增长率</li>
+<li>SQLite本地缓存，重复查询秒出</li>
+</ul>
+</div>
+
+<div class="section gold">
+<h2>2️⃣ 多因子筛选条件</h2>
+<ul>
+<li>PE ≤ 35 &nbsp;|&nbsp; PB ≤ 5 &nbsp;|&nbsp; ROE ≥ 10%</li>
+<li>净利润增长 ≥ 5% &nbsp;|&nbsp; 股价 2~100 元</li>
+<li>日均成交额 ≥ 5000 万元（流动性保障）</li>
+<li class="highlight">候选池：可从全市场4000+只股票中扫描筛选</li>
+</ul>
+</div>
+
+<div class="section blue">
+<h2>3️⃣ AHP + TOPSIS 综合评分（核心）</h2>
+<ul>
+<li><strong>AHP层次分析法：</strong>专家成对比较 → 计算各因子权重</li>
+<li class="highlight">成交额(0.39) &gt; 利润增长(0.19) = 营收增长(0.19) &gt; ROE(0.08) = 换手率(0.08) &gt; PE(0.04) &gt; PB(0.02)</li>
+<li><strong>TOPSIS理想解法：</strong>对每只股票计算"离最优解最近、离最劣解最远"的综合距离得分</li>
+<li>核心思想：多维度距离度量排序，兼顾估值与成长</li>
+</ul>
+</div>
+
+<div class="section red">
+<h2>4️⃣ 多 Agent 辩论</h2>
+<ul>
+<li><strong>🟢 红方·Bull（激进分析师）</strong> → 看多，挖掘亮点与成长故事</li>
+<li><strong>🔵 蓝方·Bear（风控合规官）</strong> → 看空，挑刺与提示风险</li>
+<li><strong>⚪ 裁判·Judge（投资委员会）</strong> → 综合红蓝双方观点+TOPSIS评分，给出最终评级与决策</li>
+<li class="highlight">模拟真实投研团队的分歧与博弈机制</li>
+</ul>
+</div>
+
+<div class="section gold">
+<h2>5️⃣ 双引擎预测</h2>
+<ul>
+<li><strong>LSTM（长短期记忆网络）</strong> → 30天周期预测，TensorFlow/Keras构建，学习价格序列长期规律</li>
+<li><strong>GM(1,1) 灰色预测</strong> → 5天短周期，适合小样本近期走势拟合，反应灵敏</li>
+<li class="highlight">双模型加权融合，输出趋势判断与波动率评估</li>
+</ul>
+</div>
+
+<div class="section">
+<h2>6️⃣ 输出与可视化</h2>
+<ul>
+<li>控制台：筛选 → 评分 → 辩论 → 最终评级完整流程输出</li>
+<li>结构化JSON报告：<code>stock_analysis_report.json</code></li>
+<li>前端看板：<code>dashboard.html</code>（雷达图、评分排名、预测曲线）</li>
+<li>评级体系：建议持有 / 建议减仓</li>
+</ul>
+</div>
+
+<footer>
+Data: BaoStock &nbsp;|&nbsp; ⚠️ 数据仅供参考，不构成投资建议<br>
+© 2026 宇 🧚 · 智荟 ZhiHui
+</footer>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智荟 (ZhiHui) 股票分析看板 V2.0</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', -apple-system, sans-serif; background: #0a0e1a; color: #e2e8f0; }
+        .glass-card { background: rgba(30, 41, 59, 0.7); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.08); }
+        .glow-green { box-shadow: 0 0 20px rgba(16, 185, 129, 0.3); }
+        .glow-red { box-shadow: 0 0 20px rgba(239, 68, 68, 0.3); }
+        .glow-yellow { box-shadow: 0 0 20px rgba(245, 158, 11, 0.3); }
+        .score-ring { width: 80px; height: 80px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.25rem; font-weight: 700; }
+        .stock-card:hover { transform: translateY(-2px); transition: all 0.2s; }
+        .rating-badge { padding: 2px 10px; border-radius: 12px; font-size: 0.75rem; font-weight: 600; }
+        .rating-strong { background: #059669; color: white; }
+        .rating-buy { background: #10b981; color: white; }
+        .rating-hold { background: #f59e0b; color: black; }
+        .rating-reduce { background: #f97316; color: white; }
+        .rating-avoid { background: #ef4444; color: white; }
+        .tab-active { background: rgba(59, 130, 246, 0.3); border-bottom: 2px solid #3b82f6; }
+        .scroll-area { max-height: 600px; overflow-y: auto; }
+        .scroll-area::-webkit-scrollbar { width: 4px; }
+        .scroll-area::-webkit-scrollbar-thumb { background: #334155; border-radius: 2px; }
+        .positive { color: #10b981; }
+        .negative { color: #ef4444; }
+        .neutral { color: #f59e0b; }
+    </style>
+</head>
+<body class="min-h-screen">
+    <!-- Header -->
+    <header class="border-b border-slate-700/50 px-6 py-4">
+        <div class="max-w-7xl mx-auto flex items-center justify-between">
+            <div class="flex items-center gap-4">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-xl">📊</div>
+                <div>
+                    <h1 class="text-xl font-semibold text-white">智荟 ZhiHui</h1>
+                    <p class="text-xs text-slate-400">股票分析 Agent V2.0 | AHP+TOPSIS+Multi-Agent</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-4">
+                <div class="text-right">
+                    <div class="text-xs text-slate-400">更新时间</div>
+                    <div id="updateTime" class="text-sm font-medium">--</div>
+                </div>
+                <div class="w-8 h-8 rounded-full bg-green-500/20 border border-green-500/30 flex items-center justify-center">
+                    <div class="w-2 h-2 rounded-full bg-green-400 animate-pulse"></div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Summary Stats -->
+    <div class="max-w-7xl mx-auto px-6 py-4 grid grid-cols-4 gap-4">
+        <div class="glass-card rounded-xl p-4">
+            <div class="text-xs text-slate-400 mb-1">分析股票数</div>
+            <div id="statTotal" class="text-2xl font-bold text-white">--</div>
+        </div>
+        <div class="glass-card rounded-xl p-4">
+            <div class="text-xs text-slate-400 mb-1">强烈推荐</div>
+            <div id="statStrong" class="text-2xl font-bold text-emerald-400">--</div>
+        </div>
+        <div class="glass-card rounded-xl p-4">
+            <div class="text-xs text-slate-400 mb-1">建议增持</div>
+            <div id="statBuy" class="text-2xl font-bold text-green-400">--</div>
+        </div>
+        <div class="glass-card rounded-xl p-4">
+            <div class="text-xs text-slate-400 mb-1">平均综合得分</div>
+            <div id="statAvgScore" class="text-2xl font-bold text-blue-400">--</div>
+        </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="max-w-7xl mx-auto px-6">
+        <div class="flex border-b border-slate-700/50 gap-1">
+            <button onclick="switchTab('cards')" id="tabCards" class="px-6 py-3 text-sm font-medium tab-active rounded-t-lg">📋 股票卡片</button>
+            <button onclick="switchTab('debate')" id="tabDebate" class="px-6 py-3 text-sm font-medium text-slate-400 hover:text-white">⚖️ Agent辩论</button>
+            <button onclick="switchTab('prediction')" id="tabPrediction" class="px-6 py-3 text-sm font-medium text-slate-400 hover:text-white">📈 预测曲线</button>
+            <button onclick="switchTab('radar')" id="tabRadar" class="px-6 py-3 text-sm font-medium text-slate-400 hover:text-white">🎯 TOPSIS雷达</button>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <div class="max-w-7xl mx-auto px-6 py-4">
+        <!-- Tab: Cards -->
+        <div id="contentCards" class="tab-content">
+            <div id="stockCards" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div class="text-slate-400 col-span-full text-center py-12">加载中...</div>
+            </div>
+        </div>
+
+        <!-- Tab: Debate -->
+        <div id="contentDebate" class="tab-content hidden">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div id="bullCase" class="glass-card rounded-xl p-5">
+                    <div class="flex items-center gap-3 mb-4">
+                        <div class="w-8 h-8 rounded-lg bg-red-500/20 border border-red-500/30 flex items-center justify-center text-red-400">📈</div>
+                        <div>
+                            <div class="text-sm font-semibold text-red-400">红方·激进分析师</div>
+                            <div class="text-xs text-slate-400">寻找利好，放大增长逻辑</div>
+                        </div>
+                    </div>
+                    <div id="bullContent" class="text-sm space-y-2"></div>
+                </div>
+                <div id="bearCase" class="glass-card rounded-xl p-5">
+                    <div class="flex items-center gap-3 mb-4">
+                        <div class="w-8 h-8 rounded-lg bg-blue-500/20 border border-blue-500/30 flex items-center justify-center text-blue-400">📉</div>
+                        <div>
+                            <div class="text-sm font-semibold text-blue-400">蓝方·风控合规官</div>
+                            <div class="text-xs text-slate-400">专挑漏洞，提示潜在风险</div>
+                        </div>
+                    </div>
+                    <div id="bearContent" class="text-sm space-y-2"></div>
+                </div>
+            </div>
+            <!-- Judge verdict -->
+            <div id="judgeVerdict" class="glass-card rounded-xl p-5 mt-4 glow-yellow hidden">
+                <div class="flex items-center gap-3 mb-4">
+                    <div class="w-8 h-8 rounded-lg bg-yellow-500/20 border border-yellow-500/30 flex items-center justify-center text-yellow-400">⚖️</div>
+                    <div>
+                        <div class="text-sm font-semibold text-yellow-400">裁判·投资委员会</div>
+                        <div id="ratingBadge" class="text-xs mt-1"></div>
+                    </div>
+                </div>
+                <div id="judgeContent" class="text-sm"></div>
+            </div>
+        </div>
+
+        <!-- Tab: Prediction -->
+        <div id="contentPrediction" class="tab-content hidden">
+            <div class="glass-card rounded-xl p-5">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <div id="predStockName" class="text-lg font-semibold">--</div>
+                        <div id="predStockCode" class="text-xs text-slate-400">--</div>
+                    </div>
+                    <select id="predStockSelect" onchange="loadPrediction(this.value)" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm">
+                        <option value="">选择股票</option>
+                    </select>
+                </div>
+                <div style="height: 300px;">
+                    <canvas id="predictionChart"></canvas>
+                </div>
+                <div id="predConfidence" class="mt-3 text-xs text-slate-400"></div>
+            </div>
+        </div>
+
+        <!-- Tab: Radar -->
+        <div id="contentRadar" class="tab-content hidden">
+            <div class="glass-card rounded-xl p-5">
+                <div class="flex items-center justify-between mb-4">
+                    <div class="text-lg font-semibold">TOPSIS 多因子雷达图</div>
+                    <select id="radarStockSelect" onchange="loadRadar(this.value)" class="bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm">
+                        <option value="">选择股票</option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-2 gap-8">
+                    <div style="height: 300px;">
+                        <canvas id="radarChart"></canvas>
+                    </div>
+                    <div id="radarWeights" class="text-sm space-y-2"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+let EMBEDDED_REPORT = {"timestamp": "2026-04-30 12:09:45", "version": "2.0", "screening_config": {"PE上限": 35.0, "PB上限": 5.0, "ROE下限": 10.0, "净利润增长率下限": 5.0, "营收增长率下限": 5.0, "股价上限": 100.0, "股价下限": 2.0, "日均成交额下限": 5000.0, "最大结果数": 20, "分析行业板块": true, "分析资金流向": true}, "summary": {"total_stocks": 20}, "stocks": [{"code": "600531", "name": "豫光金铅", "quote": {"close": 15.25, "pct_chg": -3.97, "turn": 8.94, "amount_wan": 161760.0}, "valuation": {"pe": 20.35, "pb": 2.6}, "fundamental": {"roe": 0.14, "net_profit_yoy": 0.06, "revenue_yoy": 0.19}, "scores": {"topsis": 46.76, "combined": 46.61}, "rating": "建议持有", "bull_points": 1, "bear_points": 3, "bull_summary": "红方认为豫光金铅存在1个积极信号，建议适度配置。", "bear_summary": "蓝方提醒豫光金铅存在3个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：46.8/100，多因子综合表现一般 | 【红方看多逻辑】：日均成交额 161760 万元，资金高度活跃，主力关注度高 | 【蓝方风险警示】：ROE 仅 0.1%，低于银行存款利率，资本利用效率极低；净利润增长 0.1%，增速较低，难以支撑当前估值；今日下跌 3.97%，出现恐慌性抛售，短期趋势走弱", "decision": "综合评级 建议持有（46.6分）。豫光金铅 短期以观望为主，建议等待更好的买入时机。如已有持仓，可继续持有但不宜加仓。", "prediction": {"gm11": [16.396485470677362, 16.61187973337519, 16.830103546862574, 17.051194081848962, 17.275188997341502], "lstm": null, "combined": [16.396485470677362, 16.61187973337519, 16.830103546862574, 17.051194081848962, 17.275188997341502], "volatility": null}}, {"code": "600160", "name": "巨化股份", "quote": {"close": 36.82, "pct_chg": 1.66, "turn": 1.59, "amount_wan": 158200.0}, "valuation": {"pe": 23.94, "pb": 4.6}, "fundamental": {"roe": 0.2, "net_profit_yoy": 1.0, "revenue_yoy": 0.14}, "scores": {"topsis": 46.23, "combined": 47.29}, "rating": "建议持有", "bull_points": 1, "bear_points": 2, "bull_summary": "红方认为巨化股份存在1个积极信号，建议适度配置。", "bear_summary": "蓝方提醒巨化股份存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：46.2/100，多因子综合表现一般 | 【红方看多逻辑】：日均成交额 158200 万元，资金高度活跃，主力关注度高 | 【蓝方风险警示】：ROE 仅 0.2%，低于银行存款利率，资本利用效率极低；净利润增长 1.0%，增速较低，难以支撑当前估值", "decision": "综合评级 建议持有（47.3分）。巨化股份 短期以观望为主，建议等待更好的买入时机。如已有持仓，可继续持有但不宜加仓。", "prediction": {"gm11": [35.52917306494783, 35.62001742843677, 35.711094071428306, 35.80240358782794, 35.893946573067296], "lstm": null, "combined": [35.52917306494783, 35.62001742843677, 35.711094071428306, 35.80240358782794, 35.893946573067296], "volatility": null}}, {"code": "600066", "name": "宇通客车", "quote": {"close": 35.92, "pct_chg": 0.81, "turn": 1.08, "amount_wan": 85326.0}, "valuation": {"pe": 14.57, "pb": 4.9}, "fundamental": {"roe": 0.38, "net_profit_yoy": 0.35, "revenue_yoy": 0.16}, "scores": {"topsis": 46.08, "combined": 48.13}, "rating": "建议持有", "bull_points": 2, "bear_points": 2, "bull_summary": "红方认为宇通客车存在2个积极信号，建议适度配置。", "bear_summary": "蓝方提醒宇通客车存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：46.1/100，多因子综合表现一般 | 【红方看多逻辑】：PE 仅 14.6，处于历史低位，安全边际高，上涨空间大；日均成交额 85326 万元，资金高度活跃，主力关注度高 | 【蓝方风险警示】：ROE 仅 0.4%，低于银行存款利率，资本利用效率极低；净利润增长 0.4%，增速较低，难以支撑当前估值", "decision": "综合评级 建议持有（48.1分）。宇通客车 短期以观望为主，建议等待更好的买入时机。如已有持仓，可继续持有但不宜加仓。", "prediction": {"gm11": [36.00300084697665, 35.9369491944999, 35.87101872139465, 35.80520920532945, 35.73952042440942], "lstm": null, "combined": [36.00300084697665, 35.9369491944999, 35.87101872139465, 35.80520920532945, 35.73952042440942], "volatility": null}}, {"code": "600406", "name": "国电南瑞", "quote": {"close": 26.62, "pct_chg": 2.11, "turn": 1.08, "amount_wan": 228579.0}, "valuation": {"pe": 26.77, "pb": 4.34}, "fundamental": {"roe": 0.16, "net_profit_yoy": 0.09, "revenue_yoy": 0.07}, "scores": {"topsis": 45.13, "combined": 47.45}, "rating": "建议持有", "bull_points": 2, "bear_points": 2, "bull_summary": "红方认为国电南瑞存在2个积极信号，建议适度配置。", "bear_summary": "蓝方提醒国电南瑞存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：45.1/100，多因子综合表现一般 | 【红方看多逻辑】：日均成交额 228579 万元，资金高度活跃，主力关注度高；今日涨幅 2.11%，股价强势突破，短线动能充足 | 【蓝方风险警示】：ROE 仅 0.2%，低于银行存款利率，资本利用效率极低；净利润增长 0.1%，增速较低，难以支撑当前估值", "decision": "综合评级 建议持有（47.5分）。国电南瑞 短期以观望为主，建议等待更好的买入时机。如已有持仓，可继续持有但不宜加仓。", "prediction": {"gm11": [26.86646653445132, 26.90711826325787, 26.947831502326153, 26.98860634470475, 27.029442883624142], "lstm": null, "combined": [26.86646653445132, 26.90711826325787, 26.947831502326153, 26.98860634470475, 27.029442883624142], "volatility": null}}, {"code": "600382", "name": "广东明珠", "quote": {"close": 8.57, "pct_chg": 1.42, "turn": 1.93, "amount_wan": 11422.0}, "valuation": {"pe": 32.32, "pb": 1.93}, "fundamental": {"roe": 0.06, "net_profit_yoy": 39.08, "revenue_yoy": 0.11}, "scores": {"topsis": 42.42, "combined": 46.97}, "rating": "建议持有", "bull_points": 1, "bear_points": 1, "bull_summary": "红方认为广东明珠存在1个积极信号，建议适度配置。", "bear_summary": "蓝方提醒广东明珠存在1个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：42.4/100，多因子综合表现一般 | 【红方看多逻辑】：净利润同比增长 39.1%，成长速度远超市场预期 | 【蓝方风险警示】：ROE 仅 0.1%，低于银行存款利率，资本利用效率极低", "decision": "综合评级 建议持有（47.0分）。广东明珠 短期以观望为主，建议等待更好的买入时机。如已有持仓，可继续持有但不宜加仓。", "prediction": {"gm11": [9.068522861602105, 9.064126682613278, 9.059732634766988, 9.055340717040963, 9.050950928405655], "lstm": null, "combined": [9.068522861602105, 9.064126682613278, 9.059732634766988, 9.055340717040963, 9.050950928405655], "volatility": null}}, {"code": "600268", "name": "国电南自", "quote": {"close": 15.16, "pct_chg": 3.34, "turn": 2.42, "amount_wan": 36887.0}, "valuation": {"pe": 31.28, "pb": 4.08}, "fundamental": {"roe": 0.14, "net_profit_yoy": 0.28, "revenue_yoy": 0.12}, "scores": {"topsis": 41.34, "combined": 45.34}, "rating": "建议持有", "bull_points": 1, "bear_points": 2, "bull_summary": "红方认为国电南自存在1个积极信号，建议适度配置。", "bear_summary": "蓝方提醒国电南自存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：41.3/100，多因子综合表现一般 | 【红方看多逻辑】：今日涨幅 3.34%，股价强势突破，短线动能充足 | 【蓝方风险警示】：ROE 仅 0.1%，低于银行存款利率，资本利用效率极低；净利润增长 0.3%，增速较低，难以支撑当前估值", "decision": "综合评级 建议持有（45.3分）。国电南自 短期以观望为主，建议等待更好的买入时机。如已有持仓，可继续持有但不宜加仓。", "prediction": {"gm11": [15.67142459391107, 15.727292582986593, 15.783359739162734, 15.839626772461088, 15.896094395438013], "lstm": null, "combined": [15.67142459391107, 15.727292582986593, 15.783359739162734, 15.839626772461088, 15.896094395438013], "volatility": null}}, {"code": "600096", "name": "云天化", "quote": {"close": 36.68, "pct_chg": 2.89, "turn": 4.01, "amount_wan": 264643.0}, "valuation": {"pe": 12.64, "pb": 2.57}, "fundamental": {"roe": 0.22, "net_profit_yoy": -0.09, "revenue_yoy": 0.1}, "scores": {"topsis": 40.18, "combined": 45.77}, "rating": "建议持有", "bull_points": 3, "bear_points": 2, "bull_summary": "红方认为云天化存在3个积极信号，建议适度配置。", "bear_summary": "蓝方提醒云天化存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：40.2/100，多因子综合表现一般 | 【红方看多逻辑】：PE 仅 12.6，处于历史低位，安全边际高，上涨空间大；日均成交额 264643 万元，资金高度活跃，主力关注度高；今日涨幅 2.89%，股价强势突破，短线动能充足 | 【蓝方风险警示】：ROE 仅 0.2%，低于银行存款利率，资本利用效率极低；净利润同比下滑 0.1%，公司经营存在显著压力", "decision": "综合评级 建议持有（45.8分）。云天化 短期以观望为主，建议等待更好的买入时机。如已有持仓，可继续持有但不宜加仓。", "prediction": {"gm11": [35.899614317945634, 36.11282537878469, 36.32730271942637, 36.543053860417785, 36.76008636697861], "lstm": null, "combined": [35.899614317945634, 36.11282537878469, 36.32730271942637, 36.543053860417785, 36.76008636697861], "volatility": null}}, {"code": "600026", "name": "中远海能", "quote": {"close": 21.74, "pct_chg": 3.28, "turn": 1.77, "amount_wan": 145935.0}, "valuation": {"pe": 21.59, "pb": 2.46}, "fundamental": {"roe": 0.1, "net_profit_yoy": 0.01, "revenue_yoy": 0.28}, "scores": {"topsis": 40.1, "combined": 45.44}, "rating": "建议持有", "bull_points": 2, "bear_points": 2, "bull_summary": "红方认为中远海能存在2个积极信号，建议适度配置。", "bear_summary": "蓝方提醒中远海能存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：40.1/100，多因子综合表现一般 | 【红方看多逻辑】：日均成交额 145935 万元，资金高度活跃，主力关注度高；今日涨幅 3.28%，股价强势突破，短线动能充足 | 【蓝方风险警示】：ROE 仅 0.1%，低于银行存款利率，资本利用效率极低；净利润增长 0.0%，增速较低，难以支撑当前估值", "decision": "综合评级 建议持有（45.4分）。中远海能 短期以观望为主，建议等待更好的买入时机。如已有持仓，可继续持有但不宜加仓。", "prediction": {"gm11": [20.489418376711683, 20.260558847523953, 20.034255598029176, 19.810480075489068, 19.58920404609239], "lstm": null, "combined": [20.489418376711683, 20.260558847523953, 20.034255598029176, 19.810480075489068, 19.58920404609239], "volatility": null}}, {"code": "600188", "name": "兖矿能源", "quote": {"close": 23.17, "pct_chg": 7.97, "turn": 1.59, "amount_wan": 216740.0}, "valuation": {"pe": 24.34, "pb": 3.04}, "fundamental": {"roe": 0.09, "net_profit_yoy": -0.36, "revenue_yoy": 0.14}, "scores": {"topsis": 39.65, "combined": 44.66}, "rating": "建议减仓", "bull_points": 2, "bear_points": 2, "bull_summary": "红方认为兖矿能源存在2个积极信号，建议适度配置。", "bear_summary": "蓝方提醒兖矿能源存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：39.7/100，多因子综合表现偏弱 | 【红方看多逻辑】：日均成交额 216740 万元，资金高度活跃，主力关注度高；今日涨幅 7.97%，股价强势突破，短线动能充足 | 【蓝方风险警示】：ROE 仅 0.1%，低于银行存款利率，资本利用效率极低；净利润同比下滑 0.4%，公司经营存在显著压力", "decision": "综合评级 建议减仓（44.7分）。兖矿能源 当前风险大于机会，建议回避或减仓。耐心等待基本面改善或估值回归后再做决策。", "prediction": {"gm11": [21.286131036585175, 21.43466085390901, 21.5842270787698, 21.734836942985567, 21.88649772883582], "lstm": null, "combined": [21.286131036585175, 21.43466085390901, 21.5842270787698, 21.734836942985567, 21.88649772883582], "volatility": null}}, {"code": "600031", "name": "三一重工", "quote": {"close": 20.5, "pct_chg": 1.79, "turn": 1.17, "amount_wan": 201459.0}, "valuation": {"pe": 22.42, "pb": 2.13}, "fundamental": {"roe": 0.1, "net_profit_yoy": 0.39, "revenue_yoy": 0.23}, "scores": {"topsis": 39.35, "combined": 44.54}, "rating": "建议减仓", "bull_points": 1, "bear_points": 2, "bull_summary": "红方认为三一重工存在1个积极信号，建议适度配置。", "bear_summary": "蓝方提醒三一重工存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：39.3/100，多因子综合表现偏弱 | 【红方看多逻辑】：日均成交额 201459 万元，资金高度活跃，主力关注度高 | 【蓝方风险警示】：ROE 仅 0.1%，低于银行存款利率，资本利用效率极低；净利润增长 0.4%，增速较低，难以支撑当前估值", "decision": "综合评级 建议减仓（44.5分）。三一重工 当前风险大于机会，建议回避或减仓。耐心等待基本面改善或估值回归后再做决策。", "prediction": {"gm11": [19.900490927131614, 19.87513595393466, 19.84981328520189, 19.824522879771393, 19.799264696539467], "lstm": null, "combined": [19.900490927131614, 19.87513595393466, 19.84981328520189, 19.824522879771393, 19.799264696539467], "volatility": null}}, {"code": "600489", "name": "中金黄金", "quote": {"close": 26.07, "pct_chg": 3.17, "turn": 1.33, "amount_wan": 166634.0}, "valuation": {"pe": 20.14, "pb": 3.85}, "fundamental": {"roe": 0.17, "net_profit_yoy": 0.46, "revenue_yoy": 0.11}, "scores": {"topsis": 38.13, "combined": 44.65}, "rating": "建议减仓", "bull_points": 2, "bear_points": 2, "bull_summary": "红方认为中金黄金存在2个积极信号，建议适度配置。", "bear_summary": "蓝方提醒中金黄金存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：38.1/100，多因子综合表现偏弱 | 【红方看多逻辑】：日均成交额 166634 万元，资金高度活跃，主力关注度高；今日涨幅 3.17%，股价强势突破，短线动能充足 | 【蓝方风险警示】：ROE 仅 0.2%，低于银行存款利率，资本利用效率极低；净利润增长 0.5%，增速较低，难以支撑当前估值", "decision": "综合评级 建议减仓（44.7分）。中金黄金 当前风险大于机会，建议回避或减仓。耐心等待基本面改善或估值回归后再做决策。", "prediction": {"gm11": [25.94493692580545, 25.87062244767185, 25.796520829633664, 25.722631461983838, 25.64895373678155], "lstm": null, "combined": [25.94493692580545, 25.87062244767185, 25.796520829633664, 25.722631461983838, 25.64895373678155], "volatility": null}}, {"code": "600320", "name": "振华重工", "quote": {"close": 5.37, "pct_chg": -0.74, "turn": 5.63, "amount_wan": 100638.0}, "valuation": {"pe": 33.17, "pb": 1.77}, "fundamental": {"roe": 0.05, "net_profit_yoy": 0.29, "revenue_yoy": 0.02}, "scores": {"topsis": 36.58, "combined": 43.43}, "rating": "建议减仓", "bull_points": 1, "bear_points": 2, "bull_summary": "红方认为振华重工存在1个积极信号，建议适度配置。", "bear_summary": "蓝方提醒振华重工存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：36.6/100，多因子综合表现偏弱 | 【红方看多逻辑】：日均成交额 100638 万元，资金高度活跃，主力关注度高 | 【蓝方风险警示】：ROE 仅 0.0%，低于银行存款利率，资本利用效率极低；净利润增长 0.3%，增速较低，难以支撑当前估值", "decision": "综合评级 建议减仓（43.4分）。振华重工 当前风险大于机会，建议回避或减仓。耐心等待基本面改善或估值回归后再做决策。", "prediction": {"gm11": [5.178534834503807, 5.184274824709064, 5.190021177230847, 5.195773899123196, 5.20153299744652], "lstm": null, "combined": [5.178534834503807, 5.184274824709064, 5.190021177230847, 5.195773899123196, 5.20153299744652], "volatility": null}}, {"code": "600415", "name": "小商品城", "quote": {"close": 13.5, "pct_chg": -2.03, "turn": 2.37, "amount_wan": 176581.0}, "valuation": {"pe": 16.86, "pb": 3.1}, "fundamental": {"roe": 0.19, "net_profit_yoy": 0.37, "revenue_yoy": 0.12}, "scores": {"topsis": 36.08, "combined": 43.23}, "rating": "建议减仓", "bull_points": 1, "bear_points": 2, "bull_summary": "红方认为小商品城存在1个积极信号，建议适度配置。", "bear_summary": "蓝方提醒小商品城存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：36.1/100，多因子综合表现偏弱 | 【红方看多逻辑】：日均成交额 176581 万元，资金高度活跃，主力关注度高 | 【蓝方风险警示】：ROE 仅 0.2%，低于银行存款利率，资本利用效率极低；净利润增长 0.4%，增速较低，难以支撑当前估值", "decision": "综合评级 建议减仓（43.2分）。小商品城 当前风险大于机会，建议回避或减仓。耐心等待基本面改善或估值回归后再做决策。", "prediction": {"gm11": [13.202169903772301, 13.231637089801552, 13.261170046463121, 13.290768920552182, 13.32043385920224], "lstm": null, "combined": [13.202169903772301, 13.231637089801552, 13.261170046463121, 13.290768920552182, 13.32043385920224], "volatility": null}}, {"code": "600166", "name": "福田汽车", "quote": {"close": 3.7, "pct_chg": 1.65, "turn": 3.24, "amount_wan": 93736.0}, "valuation": {"pe": 21.48, "pb": 1.88}, "fundamental": {"roe": 0.09, "net_profit_yoy": 29.68, "revenue_yoy": 0.09}, "scores": {"topsis": 35.87, "combined": 44.95}, "rating": "建议减仓", "bull_points": 2, "bear_points": 1, "bull_summary": "红方认为福田汽车存在2个积极信号，建议适度配置。", "bear_summary": "蓝方提醒福田汽车存在1个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：35.9/100，多因子综合表现偏弱 | 【红方看多逻辑】：净利润同比增长 29.7%，成长速度远超市场预期；日均成交额 93736 万元，资金高度活跃，主力关注度高 | 【蓝方风险警示】：ROE 仅 0.1%，低于银行存款利率，资本利用效率极低", "decision": "综合评级 建议减仓（44.9分）。福田汽车 当前风险大于机会，建议回避或减仓。耐心等待基本面改善或估值回归后再做决策。", "prediction": {"gm11": [3.810197732497727, 3.8546625606447265, 3.8996462912425613, 3.945154979858671, 3.9911947527282337], "lstm": null, "combined": [3.810197732497727, 3.8546625606447265, 3.8996462912425613, 3.945154979858671, 3.9911947527282337], "volatility": null}}, {"code": "600479", "name": "千金药业", "quote": {"close": 11.07, "pct_chg": 4.63, "turn": 5.18, "amount_wan": 23692.0}, "valuation": {"pe": 17.68, "pb": 1.76}, "fundamental": {"roe": 0.1, "net_profit_yoy": 0.24, "revenue_yoy": 0.23}, "scores": {"topsis": 33.36, "combined": 42.14}, "rating": "建议减仓", "bull_points": 1, "bear_points": 2, "bull_summary": "红方认为千金药业存在1个积极信号，建议适度配置。", "bear_summary": "蓝方提醒千金药业存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：33.4/100，多因子综合表现偏弱 | 【红方看多逻辑】：今日涨幅 4.63%，股价强势突破，短线动能充足 | 【蓝方风险警示】：ROE 仅 0.1%，低于银行存款利率，资本利用效率极低；净利润增长 0.2%，增速较低，难以支撑当前估值", "decision": "综合评级 建议减仓（42.1分）。千金药业 当前风险大于机会，建议回避或减仓。耐心等待基本面改善或估值回归后再做决策。", "prediction": {"gm11": [10.61966645952998, 10.615539133192215, 10.611413410941168, 10.60728929214747, 10.603166776189028], "lstm": null, "combined": [10.61966645952998, 10.615539133192215, 10.611413410941168, 10.60728929214747, 10.603166776189028], "volatility": null}}, {"code": "600236", "name": "桂冠电力", "quote": {"close": 10.01, "pct_chg": -1.48, "turn": 0.28, "amount_wan": 22180.0}, "valuation": {"pe": 21.95, "pb": 4.13}, "fundamental": {"roe": 0.17, "net_profit_yoy": 0.41, "revenue_yoy": 0.1}, "scores": {"topsis": 32.97, "combined": 41.39}, "rating": "建议减仓", "bull_points": 0, "bear_points": 2, "bull_summary": "桂冠电力 目前数据面良好，建议关注。", "bear_summary": "蓝方提醒桂冠电力存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：33.0/100，多因子综合表现偏弱 | 【蓝方风险警示】：ROE 仅 0.2%，低于银行存款利率，资本利用效率极低；净利润增长 0.4%，增速较低，难以支撑当前估值", "decision": "综合评级 建议减仓（41.4分）。桂冠电力 当前风险大于机会，建议回避或减仓。耐心等待基本面改善或估值回归后再做决策。", "prediction": {"gm11": [10.206509479971828, 10.24560535880255, 10.284850993800774, 10.324246958605727, 10.363793829051701], "lstm": null, "combined": [10.206509479971828, 10.24560535880255, 10.284850993800774, 10.324246958605727, 10.363793829051701], "volatility": null}}, {"code": "600499", "name": "科达制造", "quote": {"close": 20.05, "pct_chg": 2.24, "turn": 2.86, "amount_wan": 108278.0}, "valuation": {"pe": 24.83, "pb": 2.92}, "fundamental": {"roe": 0.11, "net_profit_yoy": 0.68, "revenue_yoy": 0.1}, "scores": {"topsis": 32.96, "combined": 42.58}, "rating": "建议减仓", "bull_points": 2, "bear_points": 2, "bull_summary": "红方认为科达制造存在2个积极信号，建议适度配置。", "bear_summary": "蓝方提醒科达制造存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：33.0/100，多因子综合表现偏弱 | 【红方看多逻辑】：日均成交额 108278 万元，资金高度活跃，主力关注度高；今日涨幅 2.24%，股价强势突破，短线动能充足 | 【蓝方风险警示】：ROE 仅 0.1%，低于银行存款利率，资本利用效率极低；净利润增长 0.7%，增速较低，难以支撑当前估值", "decision": "综合评级 建议减仓（42.6分）。科达制造 当前风险大于机会，建议回避或减仓。耐心等待基本面改善或估值回归后再做决策。", "prediction": {"gm11": [19.972577485691318, 20.181043021357482, 20.391684434403032, 20.604524435739904, 20.81958597332641], "lstm": null, "combined": [19.972577485691318, 20.181043021357482, 20.391684434403032, 20.604524435739904, 20.81958597332641], "volatility": null}}, {"code": "600378", "name": "昊华科技", "quote": {"close": 35.67, "pct_chg": 0.22, "turn": 1.35, "amount_wan": 51487.0}, "valuation": {"pe": 31.86, "pb": 2.53}, "fundamental": {"roe": 0.08, "net_profit_yoy": 0.49, "revenue_yoy": 0.06}, "scores": {"topsis": 32.26, "combined": 41.7}, "rating": "建议减仓", "bull_points": 1, "bear_points": 2, "bull_summary": "红方认为昊华科技存在1个积极信号，建议适度配置。", "bear_summary": "蓝方提醒昊华科技存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：32.3/100，多因子综合表现偏弱 | 【红方看多逻辑】：日均成交额 51487 万元，资金高度活跃，主力关注度高 | 【蓝方风险警示】：ROE 仅 0.1%，低于银行存款利率，资本利用效率极低；净利润增长 0.5%，增速较低，难以支撑当前估值", "decision": "综合评级 建议减仓（41.7分）。昊华科技 当前风险大于机会，建议回避或减仓。耐心等待基本面改善或估值回归后再做决策。", "prediction": {"gm11": [35.72464609897361, 35.94824686819629, 36.17324715594623, 36.39965572181518, 36.62748138022289], "lstm": null, "combined": [35.72464609897361, 35.94824686819629, 36.17324715594623, 36.39965572181518, 36.62748138022289], "volatility": null}}, {"code": "600262", "name": "北方股份", "quote": {"close": 24.26, "pct_chg": 3.85, "turn": 7.14, "amount_wan": 29628.0}, "valuation": {"pe": 18.15, "pb": 2.2}, "fundamental": {"roe": 0.13, "net_profit_yoy": 0.13, "revenue_yoy": 0.1}, "scores": {"topsis": 31.43, "combined": 41.37}, "rating": "建议减仓", "bull_points": 1, "bear_points": 2, "bull_summary": "红方认为北方股份存在1个积极信号，建议适度配置。", "bear_summary": "蓝方提醒北方股份存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：31.4/100，多因子综合表现偏弱 | 【红方看多逻辑】：今日涨幅 3.85%，股价强势突破，短线动能充足 | 【蓝方风险警示】：ROE 仅 0.1%，低于银行存款利率，资本利用效率极低；净利润增长 0.1%，增速较低，难以支撑当前估值", "decision": "综合评级 建议减仓（41.4分）。北方股份 当前风险大于机会，建议回避或减仓。耐心等待基本面改善或估值回归后再做决策。", "prediction": {"gm11": [24.40616434254298, 24.34663945369539, 24.287259741791786, 24.228024852760427, 24.168934433382674], "lstm": null, "combined": [24.40616434254298, 24.34663945369539, 24.287259741791786, 24.228024852760427, 24.168934433382674], "volatility": null}}, {"code": "600285", "name": "羚锐制药", "quote": {"close": 22.56, "pct_chg": -0.04, "turn": 2.11, "amount_wan": 26855.0}, "valuation": {"pe": 16.22, "pb": 3.51}, "fundamental": {"roe": 0.23, "net_profit_yoy": 0.06, "revenue_yoy": 0.11}, "scores": {"topsis": 31.19, "combined": 40.67}, "rating": "建议减仓", "bull_points": 0, "bear_points": 2, "bull_summary": "羚锐制药 目前数据面良好，建议关注。", "bear_summary": "蓝方提醒羚锐制药存在2个风险信号，建议谨慎。", "core_logic": "【TOPSIS 客观评分】：31.2/100，多因子综合表现偏弱 | 【蓝方风险警示】：ROE 仅 0.2%，低于银行存款利率，资本利用效率极低；净利润增长 0.1%，增速较低，难以支撑当前估值", "decision": "综合评级 建议减仓（40.7分）。羚锐制药 当前风险大于机会，建议回避或减仓。耐心等待基本面改善或估值回归后再做决策。", "prediction": {"gm11": [21.628187048743712, 21.617516674217768, 21.606851563978125, 21.59619171541999, 21.585537125938572], "lstm": null, "combined": [21.628187048743712, 21.617516674217768, 21.606851563978125, 21.59619171541999, 21.585537125938572], "volatility": null}}]};
+</script>
+<script>
+        let reportData = null;
+        let predictionChart = null;
+        let radarChart = null;
+        let currentStock = null;
+
+        function loadReport() {
+            try {
+                reportData = EMBEDDED_REPORT;
+                if (!reportData || !reportData.stocks || reportData.stocks.length === 0) {
+                    throw new Error('无数据');
+                }
+                renderSummary();
+                renderCards();
+                populateSelects();
+                document.getElementById('updateTime').textContent = reportData.timestamp;
+            } catch (e) {
+                document.getElementById('stockCards').innerHTML =
+                    '<div class="col-span-full text-center py-12 text-red-400">请先运行 stock_agent_v2.py 生成报告</div>';
+            }
+        }
+
+        function renderSummary() {
+            const stocks = reportData.stocks;
+            const ratings = stocks.map(s => s.rating);
+            document.getElementById('statTotal').textContent = stocks.length;
+            document.getElementById('statStrong').textContent = ratings.filter(r => r === '强烈推荐').length;
+            document.getElementById('statBuy').textContent = ratings.filter(r => r === '建议增持').length;
+            const avg = stocks.reduce((a, s) => a + s.scores.combined, 0) / stocks.length;
+            document.getElementById('statAvgScore').textContent = avg.toFixed(1);
+        }
+
+        function getRatingClass(rating) {
+            const map = {
+                '强烈推荐': 'rating-strong',
+                '建议增持': 'rating-buy',
+                '建议持有': 'rating-hold',
+                '建议减仓': 'rating-reduce',
+                '建议回避': 'rating-avoid'
+            };
+            return map[rating] || 'rating-hold';
+        }
+
+        function renderCards() {
+            const container = document.getElementById('stockCards');
+            container.innerHTML = reportData.stocks.map((stock, i) => {
+                const score = stock.scores;
+                const combinedClass = score.combined >= 75 ? 'text-emerald-400' : score.combined >= 45 ? 'text-yellow-400' : 'text-red-400';
+                return `
+                <div class="glass-card rounded-xl p-5 stock-card cursor-pointer" onclick="selectStock(${i})">
+                    <div class="flex items-start justify-between mb-3">
+                        <div>
+                            <div class="text-lg font-semibold">${stock.name}</div>
+                            <div class="text-xs text-slate-400">${stock.code}</div>
+                        </div>
+                        <div class="score-ring ${score.combined >= 75 ? 'bg-emerald-500/20 border-2 border-emerald-500/50 text-emerald-400' : score.combined >= 45 ? 'bg-yellow-500/20 border-2 border-yellow-500/50 text-yellow-400' : 'bg-red-500/20 border-2 border-red-500/50 text-red-400'}">
+                            ${score.combined.toFixed(0)}
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-3 mb-4 text-xs">
+                        <div class="text-center">
+                            <div class="text-slate-400">最新价</div>
+                            <div class="text-white font-medium">${stock.quote.close}</div>
+                            <div class="${stock.quote.pct_chg >= 0 ? 'positive' : 'negative'}">${stock.quote.pct_chg >= 0 ? '+' : ''}${stock.quote.pct_chg}%</div>
+                        </div>
+                        <div class="text-center">
+                            <div class="text-slate-400">PE</div>
+                            <div class="text-white font-medium">${stock.valuation.pe}</div>
+                        </div>
+                        <div class="text-center">
+                            <div class="text-slate-400">PB</div>
+                            <div class="text-white font-medium">${stock.valuation.pb}</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="rating-badge ${getRatingClass(stock.rating)}">${stock.rating}</span>
+                        <div class="text-xs text-slate-400">TOPSIS ${score.topsis.toFixed(1)}</div>
+                    </div>
+                </div>
+                `;
+            }).join('');
+        }
+
+        function populateSelects() {
+            const opts = reportData.stocks.map((s, i) =>
+                `<option value="${i}">${s.name} (${s.code})</option>`).join('');
+            document.getElementById('predStockSelect').innerHTML = '<option value="">选择股票</option>' + opts;
+            document.getElementById('radarStockSelect').innerHTML = '<option value="">选择股票</option>' + opts;
+        }
+
+        function switchTab(tab) {
+            ['cards', 'debate', 'prediction', 'radar'].forEach(t => {
+                document.getElementById('tab' + t.charAt(0).toUpperCase() + t.slice(1)).className =
+                    'px-6 py-3 text-sm font-medium text-slate-400 hover:text-white rounded-t-lg' + (t === tab ? ' tab-active' : '');
+                document.getElementById('content' + t.charAt(0).toUpperCase() + t.slice(1)).className =
+                    'tab-content' + (t === tab ? '' : ' hidden');
+            });
+            if (tab === 'prediction' && reportData) {
+                loadPrediction(document.getElementById('predStockSelect').value);
+            }
+            if (tab === 'radar' && reportData) {
+                loadRadar(document.getElementById('radarStockSelect').value);
+            }
+        }
+
+        function selectStock(idx) {
+            currentStock = reportData.stocks[idx];
+            // Debate tab
+            const bullContent = document.getElementById('bullContent');
+            const bearContent = document.getElementById('bearContent');
+            bullContent.innerHTML = currentStock.bull_points > 0 ?
+                `<div class="text-emerald-400 mb-2">✅ ${currentStock.bull_summary}</div>` :
+                '<div class="text-slate-400">暂无明确利好信号</div>';
+            bearContent.innerHTML = currentStock.bear_points > 0 ?
+                `<div class="text-red-400 mb-2">⚠️ ${currentStock.bear_summary}</div>` :
+                '<div class="text-slate-400">暂无明显风险点</div>';
+
+            const judge = document.getElementById('judgeVerdict');
+            judge.classList.remove('hidden');
+            document.getElementById('ratingBadge').innerHTML =
+                `<span class="rating-badge ${getRatingClass(currentStock.rating)}">${currentStock.rating}</span> 综合得分 ${currentStock.scores.combined}`;
+            document.getElementById('judgeContent').innerHTML = `
+                <div class="space-y-2">
+                    <div class="text-xs text-slate-400 mb-2">【核心逻辑链】</div>
+                    <div class="text-slate-300 text-xs leading-relaxed">${(currentStock.core_logic || '').replace(/\n/g, '<br>')}</div>
+                    <div class="mt-3 p-3 bg-slate-800/50 rounded-lg text-sm">${currentStock.decision}</div>
+                </div>
+            `;
+            switchTab('debate');
+        }
+
+        function loadPrediction(idx) {
+            // idx可能是'0'等字符串，也可能是数字索引
+            if (idx === '' || idx === null || idx === undefined) {
+                if (currentStock) {
+                    idx = reportData.stocks.indexOf(currentStock);
+                } else {
+                    idx = 0;
+                }
+            }
+            const stock = reportData.stocks[Number(idx)] || currentStock || reportData.stocks[0];
+            if (!stock) return;
+            // 更新下拉框选中
+            document.getElementById('predStockSelect').value = idx;
+
+            document.getElementById('predStockName').textContent = stock.name;
+            document.getElementById('predStockCode').textContent = stock.code;
+
+            const pred = stock.prediction;
+            const labels = ['1天后', '2天后', '3天后', '4天后', '5天后'];
+            const combined = (pred.combined || []).slice(0,5);
+            const gm11 = (pred.gm11 || []).slice(0,5);
+            const lstm = (pred.lstm || []).slice(0,5);
+            // 确保5个数据点匹配5个label
+            const closePrice = stock.quote.close || 0;
+
+            // LSTM数据可能有也可能没有，根据实际情况显示
+            const lstmData = (lstm && lstm.length === 5 && lstm.some(v => v !== null)) ? lstm : null;
+
+            if (predictionChart) predictionChart.destroy();
+            const datasets = [
+                { label: '当前价', data: Array(5).fill(closePrice), borderColor: '#94a3b8', borderDash: [4,4], tension: 0.4, pointRadius: 0 },
+                { label: 'GM(1,1)预测', data: gm11, borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)', tension: 0.4, fill: true }
+            ];
+            // 只有combined和gm11不同时才加这条线，避免重复
+            if (combined && combined.length === 5 && JSON.stringify(combined) !== JSON.stringify(gm11)) {
+                datasets.push({ label: '综合预测', data: combined, borderColor: '#10b981', borderDash: [5,5], tension: 0.4 });
+            }
+            // LSTM有数据时才加这条线
+            if (lstmData) {
+                datasets.push({ label: 'LSTM预测', data: lstmData, borderColor: '#8b5cf6', borderDash: [2,2], tension: 0.4 });
+            }
+
+            predictionChart = new Chart(document.getElementById('predictionChart'), {
+                type: 'line',
+                data: { labels, datasets },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { labels: { color: '#94a3b8' } } },
+                    scales: { x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                             y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } } }
+                }
+            });
+
+            // 智能格式化显示波动率或预测置信度备注
+            const vol = pred.volatility ? `历史波动率: ${(pred.volatility * 100).toFixed(2)}%` : '';
+            const note = vol || (lstmData ? 'LSTM模型参考预测' : 'GM(1,1)模型预测 | LSTM模型暂无数据');
+            document.getElementById('predConfidence').innerHTML = note;
+        }
+
+        function loadRadar(idx) {
+            if (idx === '' || idx === null || idx === undefined) {
+                if (currentStock) {
+                    idx = reportData.stocks.indexOf(currentStock);
+                } else {
+                    idx = 0;
+                }
+            }
+            const stock = reportData.stocks[Number(idx)] || currentStock || reportData.stocks[0];
+            if (!stock) return;
+            // 更新下拉框选中
+            document.getElementById('radarStockSelect').value = idx;
+
+            const criteria = ['PE', 'PB', 'ROE', '净利增长', '营收增长', '成交额', '换手'];
+            // 归一化指标用于雷达图
+            // ROE是小数(0.2=20%)，用0.3(30%)为上限
+            // 成交额amount_wan单位是万元，约300000万(30亿)为上限
+            // net_profit_yoy, revenue_yoy 也是小数 (1.0=100%, 0.06=6%)，取3.0(300%)为上限
+            // 净利增长特别大的(如广东明珠39.08)截断到1
+            // 各指标归一化上限（maxVals），让雷达图各轴都能充分展开
+            // ROE: 小数，0.2=20%，用0.4（40%）为上限，主流股票在0.1~0.4之间
+            // 净利增长: 小数，0.35=35%（中位数附近），用0.5（50%）为上限，极端值自动截1
+            // 营收增长: 小数，最大0.28（28%），用0.5（50%）为上限
+            // 成交额: 单位万元，最大值264643万，用300000（30亿）为上限
+            // 换手: 百分比单位，最大5.63，用10为上限
+            const maxVals = { PE: 50, PB: 10, ROE: 0.4, '净利增长': 0.5, '营收增长': 0.5, '成交额': 300000, '换手': 10 };
+            const vals = [
+                Math.min(stock.valuation.pe / maxVals.PE, 1),
+                Math.min(stock.valuation.pb / maxVals.PB, 1),
+                Math.min((stock.fundamental.roe || 0) / maxVals.ROE, 1),
+                Math.min((stock.fundamental.net_profit_yoy || 0) / maxVals['净利增长'], 1),
+                Math.min((stock.fundamental.revenue_yoy || 0) / maxVals['营收增长'], 1),
+                Math.min(stock.quote.amount_wan / maxVals['成交额'], 1),
+                Math.min(stock.quote.turn / maxVals['换手'], 1)
+            ];
+
+            if (radarChart) radarChart.destroy();
+            radarChart = new Chart(document.getElementById('radarChart'), {
+                type: 'radar',
+                data: {
+                    labels: criteria,
+                    datasets: [{
+                        label: stock.name,
+                        data: vals,
+                        borderColor: '#3b82f6',
+                        backgroundColor: 'rgba(59,130,246,0.15)',
+                        pointBackgroundColor: '#3b82f6'
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { labels: { color: '#94a3b8' } } },
+                    scales: {
+                        r: {
+                            ticks: { color: '#94a3b8', backdropColor: 'transparent' },
+                            grid: { color: 'rgba(255,255,255,0.08)' },
+                            pointLabels: { color: '#94a3b8' }
+                        }
+                    }
+                }
+            });
+
+            document.getElementById('radarWeights').innerHTML = `
+                <div class="font-semibold mb-2 text-slate-300">AHP 权重配置</div>
+                <div class="space-y-1 text-xs">
+                    <div>PE 估值: <span class="text-blue-400">12.5%</span></div>
+                    <div>PB 估值: <span class="text-blue-400">4.2%</span></div>
+                    <div>ROE 盈利: <span class="text-emerald-400">17.8%</span></div>
+                    <div>净利润增长: <span class="text-emerald-400">21.3%</span></div>
+                    <div>营收增长: <span class="text-emerald-400">21.3%</span></div>
+                    <div>成交额: <span class="text-yellow-400">15.6%</span></div>
+                    <div>换手率: <span class="text-yellow-400">7.3%</span></div>
+                </div>
+            `;
+        }
+
+        loadReport();
+        // 页面加载后自动选中第一支股票
+        setTimeout(() => {
+            if (reportData && reportData.stocks.length > 0) {
+                selectStock(0);
+                // 加载预测和雷达的初始数据
+                loadPrediction(0);
+                loadRadar(0);
+            }
+        }, 200);
+    </script>
+</body>
+</html>
